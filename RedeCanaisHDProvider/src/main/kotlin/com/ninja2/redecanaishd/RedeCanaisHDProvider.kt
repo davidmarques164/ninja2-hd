@@ -5,7 +5,6 @@ import com.lagradost.cloudstream3.Actor
 import com.lagradost.cloudstream3.ActorData
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.ErrorLoadingException
-import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTMDbId
@@ -54,24 +53,41 @@ import kotlin.coroutines.cancellation.CancellationException
  *  - Byse (bysebuho.com/e/...): desafio + assinatura ECDSA + resposta AES-GCM; resolvido no
  *    WebView, capturando o master.m3u8. DoodStream/MixDrop/Streamtape: extratores do app.
  *
- * NÃO conferido (faltou no HAR): home, /filmes/, /series/ e a busca (/buscar). Os cartões são
- * lidos de forma genérica (qualquer link /online/ com imagem e título).
+ * Listas (2º HAR): /filmes/ e /series/ carregam por
+ *   index.php?app=videobox&module=video&controller=index&do=filterContent&type=filmes|series&genre=&audio=&year=&sort=&page=
+ * e a busca por ...&do=buscarContent&q=&type=todos&genre=&year=&page= (JSON {"html"}; 32 por página).
+ * Cartão: a.block[href*=/online/] com img, .info h3 (título), .info p (ano), .top div (HD/CAM, DUB/LEG/DUAL).
  *
  * Logs: adb logcat -s RedeCanaisHD
  */
 class RedeCanaisHDProvider : MainAPI() {
 
-    override var name = "Rede Canais HD V1"
+    override var name = "Rede Canais HD V2"
     override var mainUrl = "https://www.redecanaishd.diy"
     override var lang = "pt-br"
     override val hasMainPage = true
     override val hasQuickSearch = false
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
+    /**
+     * "home:N" = N-ésimo bloco da home (section.vbTabSlider: 0 = Lançamentos de filmes,
+     * 1 = Novos episódios). O resto usa a API das páginas /filmes/ e /series/:
+     * "tipo|gênero|ordem" (ordem: recentes, altas, populares, avaliados, az).
+     */
     override val mainPage = mainPageOf(
-        "/" to "Destaques",
-        "/filmes/" to "Filmes",
-        "/series/" to "Séries",
+        "home:0" to "Lançamentos",
+        "home:1" to "Novos episódios",
+        "filmes||altas" to "Filmes em alta",
+        "series||altas" to "Séries em alta",
+        "filmes||recentes" to "Filmes recentes",
+        "series||recentes" to "Séries recentes",
+        "filmes||populares" to "Filmes populares",
+        "filmes|Ação|recentes" to "Ação",
+        "filmes|Comédia|recentes" to "Comédia",
+        "filmes|Terror|recentes" to "Terror",
+        "filmes|Animação|recentes" to "Animação",
+        "filmes||avaliados" to "Filmes mais avaliados",
+        "series||avaliados" to "Séries mais avaliadas",
     )
 
     private val pageHeaders = mapOf(
@@ -106,39 +122,44 @@ class RedeCanaisHDProvider : MainAPI() {
     // ------------------------------------------------------------------ home / busca
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val path = request.data
-        if (path == "/") {
+        val data = request.data
+        if (data.startsWith("home:")) {
             if (page > 1) return newHomePageResponse(request.name, emptyList(), hasNext = false)
-            val doc = getDoc("$mainUrl/")
-            val sections = sectionsIn(doc)
-            if (sections.isNotEmpty()) return newHomePageResponse(sections, hasNext = false)
-            return newHomePageResponse(request.name, cardsIn(doc), hasNext = false)
+            val idx = data.substringAfter(':').toIntOrNull() ?: 0
+            val blocks = getDoc("$mainUrl/").select("section[id=vbTabSlider]")
+            val items = blocks.getOrNull(idx)?.let { cardsIn(it) }.orEmpty()
+            return newHomePageResponse(request.name, items, hasNext = false)
         }
-        val url = if (page <= 1) mainUrl + path else "$mainUrl${path}page/$page/"
-        val doc = getDoc(url)
-        val items = cardsIn(doc)
-        val hasNext = items.isNotEmpty() && doc.select("a[href]").any {
-            val h = it.attr("href")
-            h.contains("/page/${page + 1}/") || h.contains("page=${page + 1}") || it.attr("rel") == "next"
-        }
-        return newHomePageResponse(request.name, items, hasNext = hasNext)
+        val (type, genre, sort) = data.split('|').let { Triple(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "recentes" }) }
+        val api = "$mainUrl/index.php?app=videobox&module=video&controller=index&do=filterContent" +
+            "&type=$type&genre=${enc(genre)}&audio=&year=&sort=$sort&page=$page"
+        val (items, pages) = listApi(api, "$mainUrl/$type/")
+        return newHomePageResponse(request.name, items, hasNext = page < pages)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val q = URLEncoder.encode(query.trim().ifEmpty { return emptyList() }, "UTF-8")
-        val tries = listOf(
-            "$mainUrl/buscar/?q=$q",
-            "$mainUrl/buscar?q=$q",
-            "$mainUrl/search/?q=$q&type=videobox_video",
-        )
-        for (u in tries) {
-            val doc = runCatching { getDoc(u) }.getOrNull() ?: continue
-            val items = cardsIn(doc)
-            log("busca $u -> ${items.size}")
-            if (items.isNotEmpty()) return items
+        val q = query.trim().ifEmpty { return emptyList() }
+        val out = LinkedHashMap<String, SearchResponse>()
+        for (page in 1..3) {
+            val api = "$mainUrl/index.php?app=videobox&module=video&controller=index&do=buscarContent" +
+                "&q=${enc(q)}&type=todos&genre=&year=&page=$page"
+            val (items, pages) = listApi(api, "$mainUrl/buscar/?q=${enc(q)}")
+            items.forEach { out.putIfAbsent(it.url, it) }
+            if (page >= pages || items.isEmpty()) break
         }
-        return emptyList()
+        log("busca '$q' -> ${out.size}")
+        return out.values.toList()
     }
+
+    /** As listas vêm em JSON {"html": "..."}: 32 cartões por página; total em ul.ipsPagination[data-pages]. */
+    private suspend fun listApi(url: String, referer: String): Pair<List<SearchResponse>, Int> {
+        val html = getJson(url, referer).optString("html")
+        val doc = org.jsoup.Jsoup.parse(html, "$mainUrl/")
+        val pages = doc.selectFirst("ul.ipsPagination[data-pages]")?.attr("data-pages")?.toIntOrNull() ?: 1
+        return cardsIn(doc) to pages
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** Cartão: link /filmes/online/... ou /series/online/... com imagem e título (h3, title ou alt). */
     private fun cardsIn(root: Element): List<SearchResponse> {
@@ -163,20 +184,6 @@ class RedeCanaisHDProvider : MainAPI() {
             }.also { if (tags.isNotEmpty()) log("tags $title=$tags") }
         }
         return out.values.toList()
-    }
-
-    /** Home dividida por títulos de seção (h2/h3 seguidos de cartões). */
-    private fun sectionsIn(doc: Document): List<HomePageList> {
-        val lists = mutableListOf<HomePageList>()
-        val seen = HashSet<String>()
-        for (h in doc.select("h2, .vbSection-title")) {
-            val title = h.text().trim().takeIf { it.length in 2..60 } ?: continue
-            val box = generateSequence(h.parent()) { it.parent() }.take(4)
-                .firstOrNull { it.select("a[href*=/online/] img").size >= 3 } ?: continue
-            val items = cardsIn(box).filter { seen.add(it.url) }
-            if (items.size >= 3) lists.add(HomePageList(title, items))
-        }
-        return lists
     }
 
     // ------------------------------------------------------------------ página

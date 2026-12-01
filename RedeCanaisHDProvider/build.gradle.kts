@@ -1,5 +1,5 @@
 // Versão do plugin: aumente a cada release para o app detectar a atualização.
-version = 2
+version = 3
 
 cloudstream {
     description = "Rede Canais HD (redecanaishd) - filmes e séries (PT-BR)"

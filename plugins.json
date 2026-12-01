@@ -2,7 +2,7 @@
   {
     "url": "https://raw.githubusercontent.com/davidmarques164/ninja2-hd/main/RedeCanaisHDProvider.cs3",
     "status": 3,
-    "version": 2,
+    "version": 3,
     "apiVersion": 1,
     "name": "RedeCanaisHDProvider",
     "internalName": "RedeCanaisHDProvider",
@@ -17,6 +17,6 @@
       "TvSeries"
     ],
     "iconUrl": "https://www.google.com/s2/favicons?domain=redecanaishd.diy&sz=%size%",
-    "fileSize": 37803
+    "fileSize": 37796
   }
 ]
