@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Rede Canais HD (www.redecanaishd.diy). Site em Invision Community + app "videobox";
+ * Rede Canais HD (www.redecanaishd.center). Site em Invision Community + app "videobox";
  * nada a ver com o /player3/ do Rede Canais, então não usa o RcEngine.
  *
  * Conferido no HAR (filme, série e episódio):
@@ -63,7 +63,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class RedeCanaisHDProvider : MainAPI() {
 
     override var name = "Rede Canais HD V2"
-    override var mainUrl = "https://www.redecanaishd.diy"
+    override var mainUrl = "https://www.redecanaishd.center"
     override var lang = "pt-br"
     override val hasMainPage = true
     override val hasQuickSearch = false
