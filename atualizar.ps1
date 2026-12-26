@@ -65,10 +65,12 @@ try {
 
 # 3) .cs3 de cada modulo: tamanho e copia para a raiz (o plugins.json aponta para a raiz do repo)
 $tamanhos = @{}
+$hashes = @{}
 foreach ($mod in $Modulos) {
     $cs3 = Join-Path $raiz "$mod\build\$mod.cs3"
     if (-not (Test-Path $cs3)) { throw "Nao achei $cs3 depois do make" }
     $tamanhos[$mod] = (Get-Item $cs3).Length
+    $hashes[$mod] = "sha256-" + (Get-FileHash -LiteralPath $cs3 -Algorithm SHA256).Hash.ToLowerInvariant()
     Copy-Item $cs3 (Join-Path $raiz "$mod.cs3") -Force
     Write-Host "$mod.cs3 copiado para a raiz (fileSize $($tamanhos[$mod]))" -ForegroundColor Cyan
 }
@@ -93,6 +95,7 @@ foreach ($p in $PluginsJson) {
                 $script:achou = $true
                 $b = [regex]::Replace($b, '("version"\s*:\s*)\d+',  "`${1}$($versoes[$mod])")
                 $b = [regex]::Replace($b, '("fileSize"\s*:\s*)\d+', "`${1}$($tamanhos[$mod])")
+                $b = [regex]::Replace($b, '("fileHash"\s*:\s*")[^"]*"', ('${1}' + $hashes[$mod] + '"'))
             }
             $b
         })
@@ -116,7 +119,9 @@ try {
     }
     $resumo = ($Modulos | ForEach-Object { "$_ v$($versoes[$_])" }) -join ', '
     $msg = if ($Mensagem) { "$resumo - $Mensagem" } else { $resumo }
-    git add -A
+    git add -u
+    if ($LASTEXITCODE -ne 0) { throw "git add falhou" }
+    foreach ($mod in $Modulos) { git add -- "$mod" "$mod.cs3" }
     if ($LASTEXITCODE -ne 0) { throw 'git add falhou' }
     git diff --cached --quiet
     if ($LASTEXITCODE -eq 0) { Write-Host 'Nada novo para enviar.' -ForegroundColor Yellow; return }

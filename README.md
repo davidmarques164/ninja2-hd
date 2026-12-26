@@ -6,13 +6,16 @@ Independente do ninja2: não usa RcEngine (o player deste site é outro).
 - `RedeCanaisHDProvider/` → plugin (RedeCanaisHDPlugin + RedeCanaisHDProvider)
 - `atualizar.ps1` → sobe a versão, compila, atualiza o plugins.json e envia ao GitHub
 
-Primeira vez (repositório vazio criado em github.com/new, público, sem README):
-```
-git init
-git branch -M main
-git remote add origin https://github.com/davidmarques164/ninja2-hd.git
+## Uso no Windows
+
+Extraia a pasta inteira, inclusive .git. O pacote v5 está pronto para instalar. Para compilar a próxima versão, abra o PowerShell na pasta ninja2-hd, com o JDK 17, Android SDK 35 e Git configurados.
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\atualizar.ps1
 ```
+
+O script incrementa a versão, executa o Gradle, copia o .cs3, atualiza o tamanho e SHA-256 no índice e envia ao GitHub usando seu login local. Para apenas compilar e atualizar os arquivos locais, use -SemPush. Para repetir uma compilação, informe -Versao com o número desejado.
+
 Link da extensão: `https://raw.githubusercontent.com/davidmarques164/ninja2-hd/main/repo.json`
 
 Logs: `adb logcat -s RedeCanaisHD`
