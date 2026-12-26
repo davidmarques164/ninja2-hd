@@ -1,0 +1,8 @@
+{
+  "name": "Ninja2 HD",
+  "description": "Rede Canais HD (redecanaishd) - filmes e séries PT-BR",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/davidmarques164/ninja2-hd/main/plugins.json"
+  ]
+}
