@@ -1,12 +1,12 @@
 // Versão do plugin: aumente a cada release para o app detectar a atualização.
-version = 4
+version = 5
 
 cloudstream {
     description = "Rede Canais HD (redecanaishd) - filmes e séries (PT-BR)"
     authors = listOf("ResearchCaseStudy")
     tvTypes = listOf("Movie", "TvSeries")
     language = "pt-br"
-    iconUrl = "https://www.google.com/s2/favicons?domain=redecanaishd.center&sz=%size%"
+    iconUrl = "https://www.google.com/s2/favicons?domain=redecanaishd.host&sz=%size%"
     status = 3 // 0 = fora do ar, 1 = ok, 2 = lento, 3 = beta
 }
 

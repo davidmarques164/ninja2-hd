@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Rede Canais HD (www.redecanaishd.center). Site em Invision Community + app "videobox";
+ * Rede Canais HD (www.redecanaishd.host). Site em Invision Community + app "videobox";
  * nada a ver com o /player3/ do Rede Canais, então não usa o RcEngine.
  *
  * Conferido no HAR (filme, série e episódio):
@@ -63,7 +63,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class RedeCanaisHDProvider : MainAPI() {
 
     override var name = "Rede Canais HD V2"
-    override var mainUrl = "https://www.redecanaishd.center"
+    override var mainUrl = "https://www.redecanaishd.host"
     override var lang = "pt-br"
     override val hasMainPage = true
     override val hasQuickSearch = false
@@ -76,7 +76,7 @@ class RedeCanaisHDProvider : MainAPI() {
      */
     override val mainPage = mainPageOf(
         "home:0" to "Lançamentos",
-        "home:1" to "Novos episódios",
+        "home:1" to "Séries recentes",
         "filmes||altas" to "Filmes em alta",
         "series||altas" to "Séries em alta",
         "filmes||recentes" to "Filmes recentes",
@@ -111,12 +111,15 @@ class RedeCanaisHDProvider : MainAPI() {
     }
 
     private suspend fun getJson(url: String, referer: String): JSONObject {
-        val text = app.get(
+        val response = app.get(
             url,
             headers = pageHeaders + mapOf("X-Requested-With" to "XMLHttpRequest", "Accept" to "application/json"),
             referer = referer,
-        ).text
-        return JSONObject(text)
+        )
+        if (!response.isSuccessful) throw ErrorLoadingException("HTTP ${response.code} na API")
+        return try { JSONObject(response.text) } catch (e: org.json.JSONException) {
+            throw ErrorLoadingException("Resposta da API não é JSON")
+        }
     }
 
     // ------------------------------------------------------------------ home / busca
@@ -127,7 +130,10 @@ class RedeCanaisHDProvider : MainAPI() {
             if (page > 1) return newHomePageResponse(request.name, emptyList(), hasNext = false)
             val idx = data.substringAfter(':').toIntOrNull() ?: 0
             val blocks = getDoc("$mainUrl/").select("section[id=vbTabSlider]")
-            val items = blocks.getOrNull(idx)?.let { cardsIn(it) }.orEmpty()
+            val label = if (idx == 0) "Filmes" else "Séries"
+            val block = blocks.firstOrNull { it.attr("aria-label").equals(label, ignoreCase = true) }
+                ?: blocks.getOrNull(idx)
+            val items = block?.let { cardsIn(it) }.orEmpty()
             return newHomePageResponse(request.name, items, hasNext = false)
         }
         val (type, genre, sort) = data.split('|').let { Triple(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "recentes" }) }
@@ -153,7 +159,7 @@ class RedeCanaisHDProvider : MainAPI() {
 
     /** As listas vêm em JSON {"html": "..."}: 32 cartões por página; total em ul.ipsPagination[data-pages]. */
     private suspend fun listApi(url: String, referer: String): Pair<List<SearchResponse>, Int> {
-        val html = getJson(url, referer).optString("html")
+        val html = getJson(url, referer).let { it.optString("html").ifBlank { it.optString("content") } }
         val doc = org.jsoup.Jsoup.parse(html, "$mainUrl/")
         val pages = doc.selectFirst("ul.ipsPagination[data-pages]")?.attr("data-pages")?.toIntOrNull() ?: 1
         return cardsIn(doc) to pages
@@ -166,6 +172,7 @@ class RedeCanaisHDProvider : MainAPI() {
         val out = LinkedHashMap<String, SearchResponse>()
         for (a in root.select("a[href*=/filmes/online/], a[href*=/series/online/]")) {
             val href = fixUrl(a.attr("href")).substringBefore("#")
+            if (!a.hasClass("block") && a.selectFirst("img") == null && a.selectFirst("h3") == null) continue
             if (href in out) continue
             val img = a.selectFirst("img")
             val title = (a.selectFirst("h3")?.text()
@@ -252,6 +259,9 @@ class RedeCanaisHDProvider : MainAPI() {
             s to b.attr("data-for-audio").ifBlank { "Dublado" }
         }.distinct().ifEmpty { listOf(1 to "Dublado") }
 
+        val currentSeason = doc.selectFirst("section.vbEpisodes")?.attr("data-current-season")?.toIntOrNull() ?: 1
+        val currentAudio = doc.selectFirst("section.vbEpisodes")?.attr("data-current-audio")?.ifBlank { "Dublado" } ?: "Dublado"
+        val rendered = episodesFromHtml(doc, currentSeason, currentAudio)
         val all = pairs.amap { (season, audio) ->
             val api = "$mainUrl/index.php?app=videobox&module=video&controller=view&do=episodesList" +
                 "&id=$seriesId&season=$season&audio=" + URLEncoder.encode(audio, "UTF-8")
@@ -276,7 +286,7 @@ class RedeCanaisHDProvider : MainAPI() {
         }.flatten()
 
         val merged = LinkedHashMap<Pair<Int, Int>, Ep>()
-        for (e in all.sortedWith(compareBy({ it.season }, { it.number }, { if (it.audio == "Dublado") 0 else 1 }))) {
+        for (e in (all + rendered).sortedWith(compareBy({ it.season }, { it.number }, { if (it.audio == "Dublado") 0 else 1 }))) {
             merged.putIfAbsent(e.season to e.number, e)
         }
         return merged.values.map { e ->
